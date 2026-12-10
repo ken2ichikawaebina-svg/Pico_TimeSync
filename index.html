@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pico W BLE Logger</title>
+  <style>
+    body { font-family: sans-serif; padding: 16px; max-width: 600px; margin: auto; }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    button { font-size: 15px; padding: 10px 14px; border-radius: 6px; border: 1px solid #888; background: #fff; cursor: pointer; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    button.primary { background: #0066cc; color: #fff; border-color: #0055aa; }
+    button.start { background: #e6f4ea; border-color: #1e8e3e; color: #137333; font-weight: bold; }
+    button.stop { background: #fce8e6; border-color: #d93025; color: #c5221f; font-weight: bold; }
+    .card { border: 1px solid #ccc; border-radius: 8px; padding: 12px; margin: 10px 0; background: #fafafa; line-height: 1.7; }
+    .val { font-size: 1.15em; font-weight: bold; color: #0055aa; font-family: monospace; }
+    #log { background: #1e1e1e; color: #00ff66; padding: 10px; height: 180px; overflow-y: auto; font-family: monospace; font-size: 12px; white-space: pre-wrap; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <h3>Pico W BLE ロガー制御</h3>
+
+  <div class="btn-group">
+    <button id="btnConnect" class="primary">1. Pico W に接続</button>
+    <button id="btnSyncTime" disabled>2. 日時同期 (0xAC)</button>
+  </div>
+
+  <div class="btn-group">
+    <button id="btnStart01" class="start" disabled>記録開始 (0x01)</button>
+    <button id="btnStart03" class="start" disabled>記録開始 (0x03)</button>
+    <button id="btnStop00" class="stop" disabled>記録停止 (0x00)</button>
+  </div>
+
+  <div class="card">
+    <div>Packet ID: <span id="valPktId" class="val">--</span></div>
+    <div>Pico 時刻: <span id="valTime" class="val">--:--:--.---</span></div>
+    <div>Analog 0 : <span id="valA0" class="val">--</span></div>
+    <div>Analog 1 : <span id="valA1" class="val">--</span></div>
+  </div>
+
+  <h4>通信ログ</h4>
+  <div id="log"></div>
+
+  <script>
+    // ★Pico W側の #define と同じUUIDを【すべて小文字】で入力してください
+    const SERVICE_UUID   = 'b31aa175-06e4-49d6-84e4-352a8f919b6d';
+    const UUID_CMD       = '70b4210b-d80e-438c-8dcd-1d3f1e186c8d';
+    const UUID_ANALOG_0  = '135d0988-f05d-45aa-a8e5-84ee8a432012'; 
+    const UUID_ANALOG_1  = '7f12136b-6344-47fd-b1db-bf40ea5a5535'; 
+    const UUID_TIME      = '4b680c0f-e17b-4a57-8ef8-9406ab7fad3e'; 
+
+    let c1_cmd = null;
+    const logEl = document.getElementById('log');
+    const ctrlButtons = ['btnSyncTime', 'btnStart01', 'btnStart03', 'btnStop00'];
+
+    function log(msg) {
+      logEl.textContent += `[${new Date().toLocaleTimeString()}] ${msg}\n`;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function setControlsEnabled(enabled) {
+      ctrlButtons.forEach(id => document.getElementById(id).disabled = !enabled);
+    }
+
+    async function sendCommand(bytes, label) {
+      if (!c1_cmd) return;
+      try {
+        await c1_cmd.writeValueWithResponse(new Uint8Array(bytes));
+        log(`送信 [${label}]: ${bytes.map(b => '0x' + b.toString(16).padStart(2, '0')).join(' ')}`);
+      } catch (err) {
+        log(`送信エラー (${label}): ${err}`);
+      }
+    }
+
+    // 1. 接続とNotify購読
+    document.getElementById('btnConnect').addEventListener('click', async () => {
+      try {
+        log('Pico W を検索中...');
+        const device = await navigator.bluetooth.requestDevice({
+          filters: [{ services: [SERVICE_UUID] }]
+        });
+
+        device.addEventListener('gattserverdisconnected', () => {
+          log('切断されました');
+          setControlsEnabled(false);
+        });
+
+        const server = await device.gatt.connect();
+        const service = await server.getPrimaryService(SERVICE_UUID);
+
+        c1_cmd        = await service.getCharacteristic(UUID_CMD);
+        const c2_a0   = await service.getCharacteristic(UUID_ANALOG_0);
+        const c3_a1   = await service.getCharacteristic(UUID_ANALOG_1);
+        const c4_time = await service.getCharacteristic(UUID_TIME);
+
+        // Analog 0 (float 4byte)
+        await c2_a0.startNotifications();
+        c2_a0.addEventListener('characteristicvaluechanged', (e) => {
+          const dv = e.target.value;
+          if (dv.byteLength >= 4) {
+            document.getElementById('valA0').textContent = dv.getFloat32(0, true).toFixed(4);
+          }
+        });
+
+        // Analog 1 (float 4byte)
+        await c3_a1.startNotifications();
+        c3_a1.addEventListener('characteristicvaluechanged', (e) => {
+          const dv = e.target.value;
+          if (dv.byteLength >= 4) {
+            document.getElementById('valA1').textContent = dv.getFloat32(0, true).toFixed(4);
+          }
+        });
+
+        // TimePacket 受信パース
+        await c4_time.startNotifications();
+        c4_time.addEventListener('characteristicvaluechanged', (e) => {
+          const dv = e.target.value;
+          let pktId, h, m, s, ms;
+
+          if (dv.byteLength >= 9) {
+            // packet_id が uint32_t (4byte) + h,m,s (3byte) + [パディング有無] + msec (2byte)
+            pktId = dv.getUint32(0, true);
+            h = dv.getUint8(4);
+            m = dv.getUint8(5);
+            s = dv.getUint8(6);
+            // アライメントパディングがある(10byte以上)場合はオフセット8、packed(9byte)ならオフセット7
+            ms = (dv.byteLength >= 10) ? dv.getUint16(8, true) : dv.getUint16(7, true);
+          } else if (dv.byteLength >= 7) {
+            // packet_id が uint16_t (2byte) + h,m,s (3byte) + [パディング有無] + msec (2byte)
+            pktId = dv.getUint16(0, true);
+            h = dv.getUint8(2);
+            m = dv.getUint8(3);
+            s = dv.getUint8(4);
+            ms = (dv.byteLength >= 8) ? dv.getUint16(6, true) : dv.getUint16(5, true);
+          } else {
+            return;
+          }
+
+          const timeStr = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
+          document.getElementById('valPktId').textContent = pktId;
+          document.getElementById('valTime').textContent = timeStr;
+        });
+
+        setControlsEnabled(true);
+        log('接続完了！');
+      } catch (err) {
+        log('接続エラー: ' + err);
+      }
+    });
+
+    // 2. 日時同期 (0xAC + YY, MM, DD, HH, MM, SS)
+    document.getElementById('btnSyncTime').addEventListener('click', () => {
+      const now = new Date();
+      const payload = [
+        0xAC,
+        now.getFullYear() - 2000,
+        now.getMonth() + 1,
+        now.getDate(),
+        now.getHours(),
+        now.getMinutes(),
+        now.getSeconds()
+      ];
+      sendCommand(payload, `日時同期 20${payload[1]}/${payload[2]}/${payload[3]} ${payload[4]}:${payload[5]}:${payload[6]}`);
+    });
+
+    // 3. 記録開始・停止コマンド
+    document.getElementById('btnStart01').addEventListener('click', () => sendCommand([0x01], '記録開始 0x01'));
+    document.getElementById('btnStart03').addEventListener('click', () => sendCommand([0x03], '記録開始 0x03'));
+    document.getElementById('btnStop00').addEventListener('click',  () => sendCommand([0x00], '記録停止 0x00'));
+  </script>
+</body>
+</html>
