@@ -28,7 +28,6 @@
 
   <div class="btn-group">
     <button id="btnStart01" class="start" disabled>記録開始 (0x01)</button>
-    <button id="btnStart03" class="start" disabled>記録開始 (0x03)</button>
     <button id="btnStop00" class="stop" disabled>記録停止 (0x00)</button>
   </div>
 
@@ -63,7 +62,6 @@
       'btnDisconnect',
       'btnSyncTime',
       'btnStart01',
-      'btnStart03',
       'btnStop00',
       'btnDumpStart',
       'btnDumpStop'
@@ -207,7 +205,6 @@
 
     // 3. 記録開始・停止コマンド
     document.getElementById('btnStart01').addEventListener('click', () => sendCommand([0x01], '記録開始 0x01'));
-    document.getElementById('btnStart03').addEventListener('click', () => sendCommand([0x03], '記録開始 0x03'));
     document.getElementById('btnStop00').addEventListener('click',  () => sendCommand([0x00], '記録停止 0x00'));
 
     // 4. ダンプ開始・終了コマンド
