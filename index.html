@@ -150,22 +150,25 @@
           }
         });
 
-        // TimePacket 受信パース
+        // TimePacket 受信パース (6byte packed対応)
         await c4_time.startNotifications();
         c4_time.addEventListener('characteristicvaluechanged', (e) => {
           const dv = e.target.value;
           let pktId, h, m, s, ms;
 
-          if (dv.byteLength >= 9) {
-            // packet_id が uint32_t (4byte) + h,m,s (3byte) + [パディング有無] + msec (2byte)
+          if (dv.byteLength === 6) {
+            pktId = dv.getUint8(0);
+            h = dv.getUint8(1);
+            m = dv.getUint8(2);
+            s = dv.getUint8(3);
+            ms = dv.getUint16(4, true);
+          } else if (dv.byteLength >= 9) {
             pktId = dv.getUint32(0, true);
             h = dv.getUint8(4);
             m = dv.getUint8(5);
             s = dv.getUint8(6);
-            // アライメントパディングがある(10byte以上)場合はオフセット8、packed(9byte)ならオフセット7
             ms = (dv.byteLength >= 10) ? dv.getUint16(8, true) : dv.getUint16(7, true);
           } else if (dv.byteLength >= 7) {
-            // packet_id が uint16_t (2byte) + h,m,s (3byte) + [パディング有無] + msec (2byte)
             pktId = dv.getUint16(0, true);
             h = dv.getUint8(2);
             m = dv.getUint8(3);
