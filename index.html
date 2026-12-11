@@ -22,6 +22,7 @@
 
   <div class="btn-group">
     <button id="btnConnect" class="primary">1. Pico W に接続</button>
+    <button id="btnDisconnect" class="stop" disabled>切断</button>
     <button id="btnSyncTime" disabled>2. 日時同期 (0xAC)</button>
   </div>
 
@@ -29,6 +30,11 @@
     <button id="btnStart01" class="start" disabled>記録開始 (0x01)</button>
     <button id="btnStart03" class="start" disabled>記録開始 (0x03)</button>
     <button id="btnStop00" class="stop" disabled>記録停止 (0x00)</button>
+  </div>
+
+  <div class="btn-group">
+    <button id="btnDumpStart" class="start" disabled>ダンプ開始 (0xA0)</button>
+    <button id="btnDumpStop" class="stop" disabled>ダンプ終了 (0xB0)</button>
   </div>
 
   <div class="card">
@@ -45,21 +51,35 @@
     // ★Pico W側の #define と同じUUIDを【すべて小文字】で入力してください
     const SERVICE_UUID   = 'b31aa175-06e4-49d6-84e4-352a8f919b6d';
     const UUID_CMD       = '70b4210b-d80e-438c-8dcd-1d3f1e186c8d';
-    const UUID_ANALOG_0  = '135d0988-f05d-45aa-a8e5-84ee8a432012'; 
-    const UUID_ANALOG_1  = '7f12136b-6344-47fd-b1db-bf40ea5a5535'; 
-    const UUID_TIME      = '4b680c0f-e17b-4a57-8ef8-9406ab7fad3e'; 
+    const UUID_ANALOG_0  = '135d0988-f05d-45aa-a8e5-84ee8a432012';
+    const UUID_ANALOG_1  = '7f12136b-6344-47fd-b1db-bf40ea5a5535';
+    const UUID_TIME      = '4b680c0f-e17b-4a57-8ef8-9406ab7fad3e';
 
+    let currentDevice = null;
     let c1_cmd = null;
     const logEl = document.getElementById('log');
-    const ctrlButtons = ['btnSyncTime', 'btnStart01', 'btnStart03', 'btnStop00'];
+    const btnConnect = document.getElementById('btnConnect');
+    const ctrlButtons = [
+      'btnDisconnect',
+      'btnSyncTime',
+      'btnStart01',
+      'btnStart03',
+      'btnStop00',
+      'btnDumpStart',
+      'btnDumpStop'
+    ];
 
     function log(msg) {
       logEl.textContent += `[${new Date().toLocaleTimeString()}] ${msg}\n`;
       logEl.scrollTop = logEl.scrollHeight;
     }
 
-    function setControlsEnabled(enabled) {
-      ctrlButtons.forEach(id => document.getElementById(id).disabled = !enabled);
+    function setConnectedState(connected) {
+      btnConnect.disabled = connected;
+      ctrlButtons.forEach(id => document.getElementById(id).disabled = !connected);
+      if (!connected) {
+        c1_cmd = null;
+      }
     }
 
     async function sendCommand(bytes, label) {
@@ -72,18 +92,37 @@
       }
     }
 
+    async function sendSyncTime() {
+      const now = new Date();
+      const yy = now.getFullYear() - 2000;
+      const mo = now.getMonth() + 1;
+      const dd = now.getDate();
+      const hh = now.getHours();
+      const mi = now.getMinutes();
+      const ss = now.getSeconds();
+      const payload = [0xAC, yy, mo, dd, hh, mi, ss];
+      const pad = (n) => String(n).padStart(2, '0');
+      await sendCommand(payload, `日時同期 20${pad(yy)}/${pad(mo)}/${pad(dd)} ${pad(hh)}:${pad(mi)}:${pad(ss)}`);
+    }
+
+    function onDisconnected() {
+      log('切断されました');
+      setConnectedState(false);
+    }
+
     // 1. 接続とNotify購読
-    document.getElementById('btnConnect').addEventListener('click', async () => {
+    btnConnect.addEventListener('click', async () => {
       try {
         log('Pico W を検索中...');
         const device = await navigator.bluetooth.requestDevice({
           filters: [{ services: [SERVICE_UUID] }]
         });
 
-        device.addEventListener('gattserverdisconnected', () => {
-          log('切断されました');
-          setControlsEnabled(false);
-        });
+        if (currentDevice) {
+          currentDevice.removeEventListener('gattserverdisconnected', onDisconnected);
+        }
+        currentDevice = device;
+        currentDevice.addEventListener('gattserverdisconnected', onDisconnected);
 
         const server = await device.gatt.connect();
         const service = await server.getPrimaryService(SERVICE_UUID);
@@ -141,32 +180,36 @@
           document.getElementById('valTime').textContent = timeStr;
         });
 
-        setControlsEnabled(true);
+        setConnectedState(true);
         log('接続完了！');
+        await sendSyncTime();
       } catch (err) {
         log('接続エラー: ' + err);
+        setConnectedState(false);
       }
     });
 
-    // 2. 日時同期 (0xAC + YY, MM, DD, HH, MM, SS)
-    document.getElementById('btnSyncTime').addEventListener('click', () => {
-      const now = new Date();
-      const payload = [
-        0xAC,
-        now.getFullYear() - 2000,
-        now.getMonth() + 1,
-        now.getDate(),
-        now.getHours(),
-        now.getMinutes(),
-        now.getSeconds()
-      ];
-      sendCommand(payload, `日時同期 20${payload[1]}/${payload[2]}/${payload[3]} ${payload[4]}:${payload[5]}:${payload[6]}`);
+    // 切断
+    document.getElementById('btnDisconnect').addEventListener('click', () => {
+      if (currentDevice && currentDevice.gatt.connected) {
+        log('切断要求を送信...');
+        currentDevice.gatt.disconnect();
+      } else {
+        setConnectedState(false);
+      }
     });
+
+    // 2. 日時同期 (手動再送)
+    document.getElementById('btnSyncTime').addEventListener('click', sendSyncTime);
 
     // 3. 記録開始・停止コマンド
     document.getElementById('btnStart01').addEventListener('click', () => sendCommand([0x01], '記録開始 0x01'));
     document.getElementById('btnStart03').addEventListener('click', () => sendCommand([0x03], '記録開始 0x03'));
     document.getElementById('btnStop00').addEventListener('click',  () => sendCommand([0x00], '記録停止 0x00'));
+
+    // 4. ダンプ開始・終了コマンド
+    document.getElementById('btnDumpStart').addEventListener('click', () => sendCommand([0xA0], 'ダンプ開始 0xA0'));
+    document.getElementById('btnDumpStop').addEventListener('click',  () => sendCommand([0xB0], 'ダンプ終了 0xB0'));
   </script>
 </body>
 </html>
