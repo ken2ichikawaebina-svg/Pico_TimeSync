@@ -205,7 +205,9 @@
 
     // 3. 記録開始・停止コマンド
     document.getElementById('btnStart01').addEventListener('click', () => sendCommand([0x01], '記録開始 0x01'));
-    document.getElementById('btnStop00').addEventListener('click',  () => sendCommand([0x00], '記録停止 0x00'));
+    document.getElementById('btnStop00').addEventListener('click',  () => 
+if (!confirm('記録を停止 (0x00) しますか？')) return;
+sendCommand([0x00], '記録停止 0x00'));
 
     // 4. ダンプ開始・終了コマンド
     document.getElementById('btnDumpStart').addEventListener('click', () => sendCommand([0xA0], 'ダンプ開始 0xA0'));
