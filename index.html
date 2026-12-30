@@ -51,7 +51,7 @@
     // ★Pico W側の #define と同じUUIDを【すべて小文字】で入力してください
     const SERVICE_UUID   = 'b31aa175-06e4-49d6-84e4-352a8f919b6d';
     const UUID_CMD       = '70b4210b-d80e-438c-8dcd-1d3f1e186c8d';
-    const UUID_ANALOG_0  = '135d0988-f05d-45aa-a8e5-84ee8a432012';
+    const UUID_DATA  = '135d0988-f05d-45aa-a8e5-84ee8a432012';
     const UUID_ANALOG_1  = '7f12136b-6344-47fd-b1db-bf40ea5a5535';
     const UUID_TIME      = '4b680c0f-e17b-4a57-8ef8-9406ab7fad3e';
 
@@ -125,7 +125,7 @@
 
         const server = await device.gatt.connect();
         const service = await server.getPrimaryService(SERVICE_UUID);
-        const UUID_DATA = 'Pico W側のDATA用UUID';
+        //const UUID_DATA = 'Pico W側のDATA用UUID';
         c1_cmd        = await service.getCharacteristic(UUID_CMD);
         const c2_data   = await service.getCharacteristic(UUID_DATA);
         const c4_time = await service.getCharacteristic(UUID_TIME);
