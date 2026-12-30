@@ -126,26 +126,45 @@
         const service = await server.getPrimaryService(SERVICE_UUID);
 
         c1_cmd        = await service.getCharacteristic(UUID_CMD);
-        const c2_a0   = await service.getCharacteristic(UUID_ANALOG_0);
-        const c3_a1   = await service.getCharacteristic(UUID_ANALOG_1);
+        const c2_data   = await service.getCharacteristic(UUID_DATA);
         const c4_time = await service.getCharacteristic(UUID_TIME);
 
-        // Analog 0 (float 4byte)
-        await c2_a0.startNotifications();
-        c2_a0.addEventListener('characteristicvaluechanged', (e) => {
-          const dv = e.target.value;
-          if (dv.byteLength >= 4) {
-            document.getElementById('valA0').textContent = dv.getFloat32(0, true).toFixed(4);
-          }
-        });
+        // DATA (CSV String) 受信
+        await c2_data.startNotifications();
 
-        // Analog 1 (float 4byte)
-        await c3_a1.startNotifications();
-        c3_a1.addEventListener('characteristicvaluechanged', (e) => {
-          const dv = e.target.value;
-          if (dv.byteLength >= 4) {
-            document.getElementById('valA1').textContent = dv.getFloat32(0, true).toFixed(4);
-          }
+        c2_data.addEventListener('characteristicvaluechanged', (e) => {
+
+            const dv = e.target.value;
+
+        // BLE受信データを文字列に変換
+            const data = new TextDecoder('utf-8').decode(
+                new Uint8Array(
+                    dv.buffer,
+                    dv.byteOffset,
+                    dv.byteLength
+                )
+            );
+
+        // CSV形式を分割
+            const values = data.split(',');
+
+            if (values.length !== 4) {
+                console.log("DATA Format Error:", data);
+                return;
+            }
+
+            // 各データを取得
+            const analog0 = values[0];
+            const analog1 = values[1];
+            const temperature = values[2];
+            const humidity = values[3];
+
+            // 表示更新
+            document.getElementById('valA0').textContent = analog0;
+            document.getElementById('valA1').textContent = analog1;
+            document.getElementById('valTemp').textContent = temperature;
+            document.getElementById('valHum').textContent = humidity;
+
         });
 
         // TimePacket 受信パース (6byte packed対応)
@@ -205,10 +224,7 @@
 
     // 3. 記録開始・停止コマンド
     document.getElementById('btnStart01').addEventListener('click', () => sendCommand([0x01], '記録開始 0x01'));
-    document.getElementById('btnStop00').addEventListener('click',  () => {
-      if (!confirm('記録を停止 (0x00) しますか？')) return;
-      sendCommand([0x00], '記録停止 0x00');
-    });
+    document.getElementById('btnStop00').addEventListener('click',  () => sendCommand([0x00], '記録停止 0x00'));
 
     // 4. ダンプ開始・終了コマンド
     document.getElementById('btnDumpStart').addEventListener('click', () => sendCommand([0xA0], 'ダンプ開始 0xA0'));
