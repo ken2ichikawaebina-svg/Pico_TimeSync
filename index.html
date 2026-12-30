@@ -35,11 +35,12 @@
     <button id="btnDumpStart" class="start" disabled>ダンプ開始 (0xA0)</button>
     <button id="btnDumpStop" class="stop" disabled>ダンプ終了 (0xB0)</button>
   </div>
-
+  <div>Temperature : <span id="valTemp">--</span></div>
+  <div>Humidity : <span id="valHum">--</span></div>
   <div class="card">
     <div>Packet ID: <span id="valPktId" class="val">--</span></div>
     <div>Pico 時刻: <span id="valTime" class="val">--:--:--.---</span></div>
-    <div><span id="valA0" class="val">--</span></div>
+    <div>Analog 0 : <span id="valA0" class="val">--</span></div>
     <div>Analog 1 : <span id="valA1" class="val">--</span></div>
   </div>
 
@@ -124,7 +125,7 @@
 
         const server = await device.gatt.connect();
         const service = await server.getPrimaryService(SERVICE_UUID);
-
+        const UUID_DATA = 'Pico W側のDATA用UUID';
         c1_cmd        = await service.getCharacteristic(UUID_CMD);
         const c2_data   = await service.getCharacteristic(UUID_DATA);
         const c4_time = await service.getCharacteristic(UUID_TIME);
@@ -146,18 +147,18 @@
             );
 
         // CSV形式を分割
-            const values = data.split(',');
+            const values = data.trim().split(',');
 
-            if (values.length !== 4) {
+            if (values.length !== 5 || values[0] != "DATA") {
                 console.log("DATA Format Error:", data);
                 return;
             }
 
-            // 各データを取得
-            const analog0 = values[0];
-            const analog1 = values[1];
-            const temperature = values[2];
-            const humidity = values[3];
+            // 各データを取得(header reject)
+            const analog0 = values[1];
+            const analog1 = values[2];
+            const temperature = values[3];
+            const humidity = values[4];
 
             // 表示更新
             document.getElementById('valA0').textContent = analog0;
